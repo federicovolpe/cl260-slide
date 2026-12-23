@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Importare ed esportare immagini RBD</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  color-scheme: dark;
+  --bg:#14171B; --stage:#181B20; --card:#1F2329; --code:#101317; --line:#3A3D42;
+  --fg:#ECEFF3; --fg2:#C9CDD3; --grey:#A9AEB5;
+  --red:#EE0000; --green:#5BC25B; --amber:#F2A33A; --blue:#4DA3FF; --redt:#FF5C5C;
+  --sans:"Red Hat Text","Red Hat Display","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"Source Code Pro","SFMono-Regular",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.4}
+.wrap{max-width:1180px;margin:0 auto;
+  padding-block:14px 18px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));}
+.kicker{display:flex;align-items:center;gap:10px;color:var(--grey);font-size:14px;letter-spacing:.02em}
+.kicker .dot{width:10px;height:10px;border-radius:50%;background:var(--red);flex:none}
+h1{margin:4px 0 10px;font-size:clamp(20px,3.2vw,30px);font-weight:700;line-height:1.2;min-height:1.2em}
+h1 .n{color:var(--red);margin-right:.35em}
+.stage{background:var(--stage);border:1px solid var(--line);border-radius:16px;padding:6px;overflow:hidden}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:var(--sans)}
+svg .mono{font-family:var(--mono)}
+.cap{margin:12px auto 6px;text-align:center;font-size:clamp(16px,2.3vw,22px);font-weight:600;min-height:1.5em;
+  transition:opacity .35s ease}
+.cap.fade{opacity:0}
+.ctrl{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;margin-top:6px}
+.btn{font:inherit;font-size:15px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;
+  padding:8px 14px;cursor:pointer;min-height:40px}
+.btn:hover{border-color:var(--grey)}
+.btn:focus-visible,.sdot:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btn.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.steps{display:flex;gap:6px;align-items:center}
+.steps i{display:block;width:22px;height:6px;border-radius:3px;background:var(--line);transition:background .3s}
+.steps i.done{background:var(--grey)}
+.steps i.cur{background:var(--red)}
+.scenes{display:flex;gap:6px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.sdot{font:inherit;font-size:14px;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
+  background:var(--card);color:var(--grey);cursor:pointer}
+.sdot[aria-current="step"]{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+footer{margin-top:14px;text-align:center;color:var(--grey);font-size:12.5px}
+kbd{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+
+/* ---- motore dei passi ---- */
+.scene{display:none}
+.scene.cur{display:inline}
+.st{transition:opacity .55s ease, transform .8s cubic-bezier(.4,0,.2,1), filter .4s}
+.st.dim{opacity:.25}
+.st.off{opacity:0;pointer-events:none}
+.ar:not(.dsh) .ln{stroke-dasharray:1;stroke-dashoffset:0;transition:stroke-dashoffset .8s ease}
+.ar.off:not(.dsh) .ln{stroke-dashoffset:1}
+.ar .hd{transition:opacity .3s ease .55s}
+.ar.off .hd{opacity:0;transition-delay:0s}
+/* movimento una sola volta, al cambio di passo */
+.mv{offset-rotate:0deg}
+.mv.gone{opacity:0}
+.st.on .mv{animation:mvgo var(--du,1.6s) ease-in-out var(--dl,0s) both}
+@keyframes mvgo{from{offset-distance:0%;opacity:1}}
+.st.on .mv.gone{animation-name:mvgone}
+@keyframes mvgone{0%{offset-distance:0%;opacity:1}85%{opacity:1}100%{offset-distance:100%;opacity:0}}
+.pk{transition:opacity .3s ease, transform 1.1s cubic-bezier(.45,0,.25,1)}
+.hl{filter:drop-shadow(0 0 9px rgba(242,163,58,.7))}
+.hl > .frame{stroke:var(--amber);stroke-width:3.5;animation:pulse 1.1s ease-in-out 3}
+.hl image[data-i="ricarica"]{transform-box:fill-box;transform-origin:center;animation:spin 1.1s linear 2}
+.track{fill:#3A3D42;stroke:var(--line);transition:fill .5s ease}
+.track.is-on{fill:var(--green)}
+.knob{fill:#fff}
+.notr .st,.notr .st *{transition:none!important}
+@keyframes pulse{50%{stroke-opacity:.35}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes march{to{stroke-dashoffset:-28}}
+@media (prefers-reduced-motion: reduce){
+  .st,.st *,.cap{transition:none!important;animation:none!important}
+}
+@media (max-width:520px){
+  .btn{padding:7px 10px;font-size:14px}
+  .steps i{width:14px}
+  .hint{display:none}
+}
+.rot{display:none;margin:8px 0 0;text-align:center;color:var(--amber);font-size:13px}
+@media (max-width:520px) and (orientation:portrait){.rot{display:block}.stage{padding:2px}}
+/*miniature-schemi*/
+#auto,footer{display:none!important}
+.wrap{max-width:none;padding-block:8px 8px;padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+h1{margin:2px 0 6px}
+.stage{padding:4px}
+.stage svg{width:min(100%,max(560px,calc((100vh - 255px) * 1.852)));margin:0 auto}
+.cap{margin:6px auto 2px;min-height:1.3em}
+.ctrl{margin-top:2px;gap:6px 14px}
+.scenes{margin-top:6px}
+.sdot{width:30px;height:30px}
+.ctrl{align-items:center}
+.thumb{font:inherit;background:none;border:0;padding:0;cursor:pointer;opacity:.7;transition:opacity .2s;width:clamp(110px,9vw,150px);flex:none}
+.thumb:hover,.thumb:focus-visible{opacity:1}
+.thumb:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:10px}
+.thumb[hidden]{display:block!important;visibility:hidden}
+.thumb .tv{display:block;background:var(--stage);border:1px solid var(--line);border-radius:8px;padding:2px;overflow:hidden}
+.thumb svg{display:block;width:100%;height:auto;pointer-events:none}
+.thumb svg *{animation:none!important;transition:none!important}
+.ctrl .tp{order:-2}.ctrl .tn{order:2}
+@media (max-width:700px){.ctrl .tp{order:5}.ctrl .tn{order:6}.thumb{width:40vw}}
+/*evidenzia-comandi*/
+.cm-bin{fill:#C792EA!important;font-weight:700}
+.cm-sub{fill:#7EE787!important;font-weight:700}
+.cm-opt{fill:#4DC4FF!important}
+.cm-arg{fill:#FFD479!important}
+.cm-dim{fill:#7D838C!important}
+</style>
+
+<meta name="copyright" content="© 2026 Federico Volpe. CC BY-NC-ND 4.0"></head><body>
+<main class="wrap">
+  <div class="kicker"><span class="dot"></span>CL260 · 6.5 · Importare ed esportare immagini RBD</div>
+  <h1 id="title"><span class="n" id="snum">1</span><span id="stitle"></span></h1>
+  <div class="stage">
+    <svg id="svg" viewBox="0 0 1000 540" role="img" aria-labelledby="title cap">
+<g class="scene" data-scene="1"><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="" x="50" y="120" width="300" height="260" rx="14" fill="#171B21" stroke="#4A525D" stroke-width="2.5"/><circle cx="66" cy="137" r="4" fill="#7EE787"/><circle cx="79" cy="137" r="4" fill="#7EE787"/><circle cx="92" cy="137" r="4" fill="#FFB454"/><text x="214" y="143" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">produzione</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="" x="650" y="120" width="300" height="260" rx="14" fill="#171B21" stroke="#4A525D" stroke-width="2.5"/><circle cx="666" cy="137" r="4" fill="#7EE787"/><circle cx="679" cy="137" r="4" fill="#7EE787"/><circle cx="692" cy="137" r="4" fill="#FFB454"/><text x="814" y="143" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">test e QA</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><image class="ic" data-i="hdd" x="133.8" y="185" width="132.5" height="130"/><text x="200" y="337" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">rbd/test</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="50" y="120" width="300" height="260" rx="14" fill="#171B21" stroke="#4A525D" stroke-width="2.5"/><circle cx="66" cy="137" r="4" fill="#7EE787"/><circle cx="79" cy="137" r="4" fill="#7EE787"/><circle cx="92" cy="137" r="4" fill="#FFB454"/><text x="214" y="143" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">produzione</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="650" y="120" width="300" height="260" rx="14" fill="#171B21" stroke="#4A525D" stroke-width="2.5"/><circle cx="666" cy="137" r="4" fill="#7EE787"/><circle cx="679" cy="137" r="4" fill="#7EE787"/><circle cx="692" cy="137" r="4" fill="#FFB454"/><text x="814" y="143" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">test e QA</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><image class="ic" data-i="hdd" x="133.8" y="185" width="132.5" height="130"/><text x="200" y="337" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">rbd/test</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="" x="50" y="120" width="300" height="260" rx="14" fill="#171B21" stroke="#4A525D" stroke-width="2.5"/><circle cx="66" cy="137" r="4" fill="#7EE787"/><circle cx="79" cy="137" r="4" fill="#7EE787"/><circle cx="92" cy="137" r="4" fill="#FFB454"/><text x="214" y="143" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">produzione</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="" x="650" y="120" width="300" height="260" rx="14" fill="#171B21" stroke="#4A525D" stroke-width="2.5"/><circle cx="666" cy="137" r="4" fill="#7EE787"/><circle cx="679" cy="137" r="4" fill="#7EE787"/><circle cx="692" cy="137" r="4" fill="#FFB454"/><text x="814" y="143" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">test e QA</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><image class="ic" data-i="hdd" x="133.8" y="185" width="132.5" height="130"/><text x="200" y="337" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">rbd/test</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><image class="ic" data-i="dv" x="745" y="195" width="110" height="110"/><text x="800" y="327" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">servono dati veri</text></g><g class="st " data-f="1" data-t="1" data-delay="0.0"><rect class="frame" x="66.2" y="433" width="147.7" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="140" y="455.4" font-size="15" fill="#CFE4FF" text-anchor="middle" font-weight="700">nuove versioni</text></g><g class="st " data-f="1" data-t="1" data-delay="0.3"><rect class="frame" x="293.3" y="433" width="173.3" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="380" y="455.4" font-size="15" fill="#CFE4FF" text-anchor="middle" font-weight="700">quality assurance</text></g><g class="st " data-f="1" data-t="1" data-delay="0.6"><rect class="frame" x="524.8" y="433" width="190.4" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="620" y="455.4" font-size="15" fill="#CFE4FF" text-anchor="middle" font-weight="700">business continuity</text></g><g class="st " data-f="1" data-t="1" data-delay="0.8999999999999999"><rect class="frame" x="781.9" y="433" width="156.2" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="860" y="455.4" font-size="15" fill="#CFE4FF" text-anchor="middle" font-weight="700">backup staccati</text></g><g class="st " data-f="2" data-t="2" data-delay="1"><image class="ic" data-i="doc" x="453.5" y="190" width="93" height="120"/><text x="500" y="332" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">/tmp/test.dat</text></g><g class="st pk vanish" data-f="2" data-t="2" data-delay="0" data-trip="270,250>440,250"><circle r="10" fill="#4DC4FF" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="310" y="430" width="380" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="2" data-t="2" data-delay="0.2"><text x="324" y="458.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd export rbd/test /tmp/test.dat</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><image class="ic" data-i="doc" x="453.5" y="190" width="93" height="120"/><text x="500" y="332" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">/tmp/test.dat</text></g><g class="st pk vanish" data-f="3" data-t="3" data-delay="0" data-trip="560,250>730,250"><circle r="10" fill="#4DC4FF" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g><g class="st " data-f="3" data-t="3" data-delay="1.6"><image class="ic" data-i="hdd" x="733.8" y="185" width="132.5" height="130"/><text x="800" y="337" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">nuova immagine</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="" x="310" y="430" width="380" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="3" data-t="3" data-delay="0.2"><text x="324" y="458.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd import src-path [image-spec]</text></g><g class="st " data-f="3" data-t="3" data-delay="1"><text x="500" y="500" font-size="16" fill="var(--amber)" text-anchor="middle" font-weight="700">--export-format deve essere lo stesso in export e import</text></g></g>
+<g class="scene" data-scene="2"><g class="st " data-f="1" data-t="1" data-delay="0"><image class="ic" data-i="hdd" x="73.8" y="155" width="132.5" height="130"/><text x="140" y="307" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">rbd/img1</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="frame" x="283.4" y="203" width="173.2" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="370" y="226.1" font-size="17" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">rbd export … -</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="frame" x="543.4" y="203" width="173.2" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="630" y="226.1" font-size="17" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">rbd import - …</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><image class="ic" data-i="hdd" x="793.8" y="155" width="132.5" height="130"/><text x="860" y="307" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">bup/img1</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><image class="ic" data-i="hdd" x="73.8" y="155" width="132.5" height="130"/><text x="140" y="307" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">rbd/img1</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="frame" x="283.4" y="203" width="173.2" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="370" y="226.1" font-size="17" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">rbd export … -</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="frame" x="543.4" y="203" width="173.2" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="630" y="226.1" font-size="17" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">rbd import - …</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><image class="ic" data-i="hdd" x="793.8" y="155" width="132.5" height="130"/><text x="860" y="307" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">bup/img1</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><image class="ic" data-i="hdd" x="73.8" y="155" width="132.5" height="130"/><text x="140" y="307" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">rbd/img1</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="frame" x="283.4" y="203" width="173.2" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="370" y="226.1" font-size="17" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">rbd export … -</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="frame" x="543.4" y="203" width="173.2" height="34" rx="17" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="630" y="226.1" font-size="17" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">rbd import - …</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><image class="ic" data-i="hdd" x="793.8" y="155" width="132.5" height="130"/><text x="860" y="307" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">bup/img1</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><text x="370" y="280" font-size="18" fill="var(--amber)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">- = stdout</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><text x="630" y="280" font-size="18" fill="var(--amber)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">- = stdin</text></g><g class="st " data-f="2" data-t="2"><rect class="" x="450" y="195" width="100" height="50" rx="8" fill="#20262E" stroke="#6B7077" stroke-width="3"/></g><g class="st " data-f="2" data-t="2" data-delay="0"><path d="M210,220 L290,220" fill="none" stroke="#4DC4FF" stroke-width="2.5" opacity=".6"/><polygon points="290,220 277.0,213.0 277.0,227.0" fill="#4DC4FF"/><g class="mv gone" style="offset-path:path('M210,220 L290,220');offset-distance:100%;--du:1.6s;--dl:0.3s"><circle r="7" fill="#4DC4FF"/></g></g><g class="st " data-f="2" data-t="2" data-delay="0"><path d="M450,220 L550,220" fill="none" stroke="#4DC4FF" stroke-width="2.5" opacity=".6"/><polygon points="550,220 537.0,213.0 537.0,227.0" fill="#4DC4FF"/><g class="mv gone" style="offset-path:path('M450,220 L550,220');offset-distance:100%;--du:1.6s;--dl:0.3s"><circle r="7" fill="#4DC4FF"/></g></g><g class="st " data-f="2" data-t="2" data-delay="0.6"><path d="M710,220 L790,220" fill="none" stroke="#4DC4FF" stroke-width="2.5" opacity=".6"/><polygon points="790,220 777.0,213.0 777.0,227.0" fill="#4DC4FF"/><g class="mv gone" style="offset-path:path('M710,220 L790,220');offset-distance:100%;--du:1.6s;--dl:0.9s"><circle r="7" fill="#4DC4FF"/></g></g><g class="st " data-f="2" data-t="2" data-delay="0"><text x="500" y="180" font-size="34" fill="var(--amber)" text-anchor="middle" font-weight="700">|</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="260" y="370" width="480" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="2" data-t="2" data-delay="0.2"><text x="274" y="398.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd export rbd/img1 - | rbd import - bup/img1</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><path d="M210,220 L290,220" fill="none" stroke="#7EE787" stroke-width="2.5" opacity=".6"/><polygon points="290,220 277.0,213.0 277.0,227.0" fill="#7EE787"/><g class="mv gone" style="offset-path:path('M210,220 L290,220');offset-distance:100%;--du:1.6s;--dl:0.3s"><circle r="7" fill="#7EE787"/></g></g><g class="st " data-f="3" data-t="3" data-delay="0"><path d="M450,220 L550,220" fill="none" stroke="#7EE787" stroke-width="2.5" opacity=".6"/><polygon points="550,220 537.0,213.0 537.0,227.0" fill="#7EE787"/><g class="mv gone" style="offset-path:path('M450,220 L550,220');offset-distance:100%;--du:1.6s;--dl:0.3s"><circle r="7" fill="#7EE787"/></g></g><g class="st " data-f="3" data-t="3" data-delay="0"><path d="M710,220 L790,220" fill="none" stroke="#7EE787" stroke-width="2.5" opacity=".6"/><polygon points="790,220 777.0,213.0 777.0,227.0" fill="#7EE787"/><g class="mv gone" style="offset-path:path('M710,220 L790,220');offset-distance:100%;--du:1.6s;--dl:0.3s"><circle r="7" fill="#7EE787"/></g></g><g class="st " data-f="3" data-t="3"><rect class="" x="50" y="120" width="180" height="220" rx="22" fill="none" stroke="#C792EA" stroke-width="3" stroke-dasharray="9 8"/><text x="140" y="370" font-size="18" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">pool rbd</text></g><g class="st " data-f="3" data-t="3"><rect class="" x="770" y="120" width="180" height="220" rx="22" fill="none" stroke="#C792EA" stroke-width="3" stroke-dasharray="9 8"/><text x="860" y="370" font-size="18" fill="var(--fg)" text-anchor="middle" font-weight="800" class="mono" xml:space="preserve">pool bup</text></g></g>
+<g class="scene" data-scene="3"><g class="st " data-f="1" data-t="1" data-delay="0"><path d="M120,250 L880,250" fill="none" stroke="#8A9099" stroke-width="4" stroke-linejoin="round"/><path class="ln" d="M500,250 L867,250" pathLength="1" fill="none" stroke="#8A9099" stroke-width="4" stroke-linecap="round"/><polygon class="hd" points="880,250 867,242 867,258" fill="#8A9099"/></g><g class="st " data-f="1" data-t="1" data-delay="0"><g transform="translate(160,250)"><circle r="16" fill="#8A9099" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="1" data-t="1" data-delay="0"><text x="160" y="298" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">creazione</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><g transform="translate(440,250)"><circle r="16" fill="#FFB454" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="1" data-t="1" data-delay="0"><text x="440" y="298" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">@ieri</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><g transform="translate(800,250)"><circle r="16" fill="#7EE787" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="1" data-t="1" data-delay="0"><text x="800" y="298" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">corrente</text></g><g class="st " data-f="1" data-t="1" data-delay="0.8"><rect x="440" y="200" width="360" height="40" rx="6" fill="var(--amber)" fill-opacity=".16" stroke="var(--amber)" stroke-width="2"/></g><g class="st " data-f="1" data-t="1" data-delay="1"><text x="620" y="190" font-size="20" fill="var(--amber)" text-anchor="middle" font-weight="700">solo questo</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="" x="257" y="380" width="486" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="1" data-t="1" data-delay="0.2"><text x="271" y="408.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd export-diff --from-snap ieri rbd/test &lt;dest&gt;</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><path d="M120,250 L880,250" fill="none" stroke="#8A9099" stroke-width="4" stroke-linejoin="round"/><path class="ln" d="M500,250 L867,250" pathLength="1" fill="none" stroke="#8A9099" stroke-width="4" stroke-linecap="round"/><polygon class="hd" points="880,250 867,242 867,258" fill="#8A9099"/></g><g class="st " data-f="2" data-t="2" data-delay="0"><g transform="translate(160,250)"><circle r="16" fill="#8A9099" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="2" data-t="2" data-delay="0"><text x="160" y="298" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">creazione</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><g transform="translate(440,250)"><circle r="16" fill="#FFB454" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="2" data-t="2" data-delay="0"><text x="440" y="298" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">@ieri</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><g transform="translate(800,250)"><circle r="16" fill="#7EE787" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="2" data-t="2" data-delay="0"><text x="800" y="298" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">corrente</text></g><g class="st " data-f="2" data-t="2"><style>.st.on .hg1{transform-box:fill-box;transform-origin:left center;animation:hg1 2.5s ease-out 0s both}@keyframes hg1{from{transform:scaleX(0.062)}to{transform:scaleX(1)}}</style><rect class="hg1" x="160" y="205" width="640" height="30" rx="8" fill="#FFB454" stroke="#fff" stroke-opacity=".6" stroke-width="2"/></g><g class="st " data-f="2" data-t="2" data-delay="0"><text x="480" y="180" font-size="20" fill="var(--amber)" text-anchor="middle" font-weight="700">tutto, dall'inizio</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="310" y="380" width="380" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="2" data-t="2" data-delay="0.2"><text x="324" y="408.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd export-diff rbd/test &lt;dest&gt;</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><text x="90" y="140" font-size="18" fill="var(--fg)" text-anchor="start" font-weight="700">sorgente</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><text x="90" y="340" font-size="18" fill="var(--fg)" text-anchor="start" font-weight="700">destinazione</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><path d="M220,140 L880,140" fill="none" stroke="#8A9099" stroke-width="4" stroke-linejoin="round"/><path class="ln" d="M550,140 L867,140" pathLength="1" fill="none" stroke="#8A9099" stroke-width="4" stroke-linecap="round"/><polygon class="hd" points="880,140 867,132 867,148" fill="#8A9099"/></g><g class="st " data-f="3" data-t="3" data-delay="0"><g transform="translate(350,140)"><circle r="16" fill="#FFB454" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="3" data-t="3" data-delay="0"><text x="350" y="188" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">@s1</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><g transform="translate(700,140)"><circle r="16" fill="#7EE787" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="3" data-t="3" data-delay="0"><text x="700" y="188" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">@s2</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><path d="M220,340 L880,340" fill="none" stroke="#8A9099" stroke-width="4" stroke-linejoin="round"/><path class="ln" d="M550,340 L867,340" pathLength="1" fill="none" stroke="#8A9099" stroke-width="4" stroke-linecap="round"/><polygon class="hd" points="880,340 867,332 867,348" fill="#8A9099"/></g><g class="st " data-f="3" data-t="3" data-delay="0"><g transform="translate(350,340)"><circle r="16" fill="#FFB454" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g></g><g class="st " data-f="3" data-t="3" data-delay="0"><text x="350" y="388" font-size="16" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">@s1</text></g><g class="st pk" data-f="3" data-t="3" data-delay="0.6" data-trip="520,140>520,340" data-pos="0:520,340"><rect x="-70.0" y="-17.0" width="140" height="34" rx="7" fill="#4DC4FF" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="5.04" font-size="14" fill="#14171B" text-anchor="middle" font-weight="800">diff s1→s2</text></g><g class="st pk" data-f="3" data-t="3" data-delay="1.8" data-trip="700,140>700,340" data-pos="0:700,340"><circle r="16" fill="#7EE787" stroke="#fff" stroke-opacity=".8" stroke-width="2"/></g><g class="st " data-f="3" data-t="3" data-delay="2.2"><text x="700" y="390" font-size="16" fill="#8FE08F" text-anchor="middle" font-weight="700">@s2 creato qui</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="" x="290" y="430" width="420" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="3" data-t="3" data-delay="0.2"><text x="304" y="458.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd import-diff &lt;src&gt; &lt;pool/image&gt;</text></g></g>
+<g class="scene" data-scene="4"><g class="st " data-f="1" data-t="1" data-delay="0"><g transform="translate(250,160)"><rect x="-95.0" y="-30.0" width="190" height="60" rx="7" fill="#FFB454" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="6.12" font-size="17" fill="#14171B" text-anchor="middle" font-weight="800">s0→s1</text></g></g><g class="st " data-f="1" data-t="1" data-delay="0"><g transform="translate(500,160)"><rect x="-95.0" y="-30.0" width="190" height="60" rx="7" fill="#4DC4FF" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="6.12" font-size="17" fill="#14171B" text-anchor="middle" font-weight="800">s1→s2</text></g></g><g class="st pk" data-f="1" data-t="1" data-delay="1.0" data-trip="250,160>400,320" data-pos="0:400,320"><rect x="-95.0" y="-30.0" width="190" height="60" rx="7" fill="#FFB454" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="6.12" font-size="17" fill="#14171B" text-anchor="middle" font-weight="800">s0→s1</text></g><g class="st pk" data-f="1" data-t="1" data-delay="1.4" data-trip="500,160>590,320" data-pos="0:590,320"><rect x="-95.0" y="-30.0" width="190" height="60" rx="7" fill="#4DC4FF" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="6.12" font-size="17" fill="#14171B" text-anchor="middle" font-weight="800">s1→s2</text></g><g class="st " data-f="1" data-t="1" data-delay="2"><text x="495" y="390" font-size="20" fill="#8FE08F" text-anchor="middle" font-weight="700">merged: s0→s2</text></g><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="" x="290" y="430" width="420" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="1" data-t="1" data-delay="0.2"><text x="304" y="458.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd merge-diff first second merged</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><g transform="translate(250,160)"><rect x="-95.0" y="-30.0" width="190" height="60" rx="7" fill="#FFB454" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="6.12" font-size="17" fill="#14171B" text-anchor="middle" font-weight="800">s0→s1</text></g></g><g class="st " data-f="2" data-t="2" data-delay="0"><g transform="translate(500,160)"><rect x="-95.0" y="-30.0" width="190" height="60" rx="7" fill="#4DC4FF" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="6.12" font-size="17" fill="#14171B" text-anchor="middle" font-weight="800">s1→s2</text></g></g><g class="st " data-f="2" data-t="2" data-delay="0"><g transform="translate(750,160)"><rect x="-95.0" y="-30.0" width="190" height="60" rx="7" fill="#C792EA" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="6.12" font-size="17" fill="#14171B" text-anchor="middle" font-weight="800">s2→s3</text></g></g><g class="st " data-f="2" data-t="2" data-delay="0.4"><path d="M345,160 L405,160" fill="none" stroke="#7EE787" stroke-width="5" stroke-linejoin="round"/></g><g class="st " data-f="2" data-t="2" data-delay="0.6"><text x="375" y="220" font-size="17" fill="#8FE08F" text-anchor="middle" font-weight="700">s1 = s1</text></g><g class="st " data-f="2" data-t="2" data-delay="1.0"><path d="M595,160 L655,160" fill="none" stroke="#7EE787" stroke-width="5" stroke-linejoin="round"/></g><g class="st " data-f="2" data-t="2" data-delay="1.2"><text x="625" y="220" font-size="17" fill="#8FE08F" text-anchor="middle" font-weight="700">s2 = s2</text></g><g class="st pk" data-f="2" data-t="2" data-delay="1.8" data-trip="500,160>500,340" data-pos="0:500,340"><rect x="-160.0" y="-35.0" width="320" height="70" rx="7" fill="#7EE787" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><text y="7.199999999999999" font-size="20" fill="#14171B" text-anchor="middle" font-weight="800">merged: s0→s3</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="190" y="430" width="620" height="44.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="2" data-t="2" data-delay="0.2"><text x="204" y="458.5" font-size="15" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">$ rbd merge-diff first second - | rbd merge-diff - third merged</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><image class="ic" data-i="hdd" x="203.6" y="145" width="152.9" height="150"/><text x="280" y="317" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">stripe-count 1</text></g><g class="st " data-f="3" data-t="3" data-delay="0.5"><circle cx="360" cy="160" r="30" fill="#17291A" stroke="var(--green)" stroke-width="2.5"/><path d="M345,160.6 L356.4,172.6 L375.6,148" fill="none" stroke="var(--green)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g><g class="st " data-f="3" data-t="3" data-delay="0"><image class="ic" data-i="hdd" x="643.6" y="145" width="152.9" height="150"/><text x="720" y="317" font-size="15" fill="var(--fg)" text-anchor="middle" font-weight="700">stripe-count 4</text></g><g class="st " data-f="3" data-t="3" data-delay="1"><circle cx="800" cy="160" r="30" fill="#2B1A1C" stroke="var(--red)" stroke-width="2.5"/><path d="M785.9,145.9 L814.1,174.1 M814.1,145.9 L785.9,174.1" stroke="var(--red)" stroke-width="3.5" stroke-linecap="round"/></g></g>
+</svg>
+  </div>
+  <p class="rot">↻ gira il telefono in orizzontale per vedere meglio lo schema</p>
+  <p class="cap" id="cap" aria-live="polite"></p>
+  <div class="ctrl">
+    <button class="btn" id="prev" type="button" aria-label="Passo precedente">◀ Indietro</button>
+    <div class="steps" id="steps" aria-hidden="true"></div>
+    <button class="btn primary" id="next" type="button" aria-label="Passo successivo">Avanti ▶</button>
+    <button class="btn" id="auto" type="button" aria-pressed="true">Pausa</button>
+  </div>
+  <nav class="scenes" id="scenes" aria-label="Scene"></nav>
+  <footer>CL260 · cap. 6 · 6.5 (manuale RHCS 5.0 e appunti del corso). export, import, export-diff, import-diff, merge-diff, pipe. Nomi d'esempio.
+    <span class="hint"> · <kbd>←</kbd> <kbd>→</kbd> per i passi</span></footer>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var META = [{"title": "Una copia che si può portare via", "caps": ["Esempio: servono dati realistici per il quality assurance, senza toccare la produzione", "rbd export scrive l'immagine in un file", "rbd import crea una nuova immagine dal file, anche in un altro cluster"]}, {"title": "Senza file in mezzo: la pipe", "caps": ["Il trattino come destinazione è lo stdout, come sorgente è lo stdin", "Le due estremità si concatenano: nessun file intermedio", "Così si scrive direttamente in un altro pool"]}, {"title": "Portare solo ciò che è cambiato", "caps": ["export-diff esporta le modifiche tra due istanti: da uno snapshot al contenuto corrente, o a un altro snapshot", "Senza --from-snap si parte dalla creazione dell'immagine: equivale a un export completo", "import-diff vuole lo stesso snapshot iniziale sulla destinazione, e crea quello finale"]}, {"title": "Unire gli incrementali", "caps": ["merge-diff unisce due export-diff continui in uno solo", "Più di due si concatenano: l'ultimo snapshot del precedente deve essere il primo del successivo", "Funziona solo con immagini con stripe-count 1"]}];
+  var ICONS = {"doc": "data:image/png;base64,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", "hdd": "data:image/png;base64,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", "dv": "data:image/png;base64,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"};
+  var RM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var svg = document.getElementById("svg");
+  Array.prototype.forEach.call(svg.querySelectorAll("image[data-i]"), function(im){
+    var u = ICONS[im.getAttribute("data-i")];
+    if (u) { im.setAttribute("href", u); }
+  });
+  var scenes = Array.prototype.slice.call(svg.querySelectorAll(".scene"));
+  var N = scenes.length;
+  var sc = 1, st = 1, auto = false, timer = null;
+
+  function inr(spec, n){
+    if (!spec) return false;
+    return spec.split(",").some(function(p){
+      p = p.trim(); if (!p) return false;
+      if (p.indexOf("-") >= 0){
+        var a = p.split("-"); var lo = +a[0]; var hi = a[1] === "" ? 999 : +a[1];
+        return n >= lo && n <= hi;
+      }
+      return n === +p;
+    });
+  }
+  function posAt(spec, n){
+    var best = null;
+    spec.split(";").forEach(function(p){
+      var kv = p.split(":"); if (+kv[0] <= n) best = kv[1];
+    });
+    if (!best) best = spec.split(";")[0].split(":")[1];
+    var xy = best.split(","); return "translate(" + xy[0] + "px," + xy[1] + "px)";
+  }
+  function trip(el){
+    var parts = el.getAttribute("data-trip").split(">");
+    var a = parts[0].split(","), b = parts[1].split(",");
+    var ta = "translate(" + a[0] + "px," + a[1] + "px)", tb = "translate(" + b[0] + "px," + b[1] + "px)";
+    if (RM){ el.style.transform = tb; return; }
+    var d = el.getAttribute("data-delay") || "0";
+    el.style.transition = "none"; el.style.transform = ta;
+    void el.getBoundingClientRect();
+    el.style.transition = ""; el.style.transitionDelay = d + "s";
+    el.style.transform = tb;
+    if (el.classList.contains("vanish")) el._vt = setTimeout(function(){ el.style.opacity = "0"; }, (1.15 + (+d)) * 1000);
+  }
+  function count(el, run, on){
+    var ab = el.getAttribute("data-count").split(">"), a = +ab[0], b = +ab[1];
+    var tx = el.querySelector("text.cnt"), suf = el.getAttribute("data-suf") || "";
+    function show(v){ tx.textContent = Math.round(v).toLocaleString("it-IT") + suf; }
+    if (el._ct) { clearInterval(el._ct); el._ct = null; }
+    if (!run || RM) { show(on ? b : a); return; }
+    var t0 = null, d = (+(el.getAttribute("data-delay") || 0)) * 1000, dur = 1800;
+    show(a);
+    var start = Date.now() + d;
+    el._ct = setInterval(function(){
+      var k = (Date.now() - start) / dur; if (k < 0) return;
+      if (k >= 1) { show(b); clearInterval(el._ct); el._ct = null; return; }
+      show(a + (b - a) * (1 - Math.pow(1 - k, 3)));
+    }, 40);
+  }
+  function apply(n, prevN){
+    var s = scenes[sc - 1];
+    Array.prototype.forEach.call(s.querySelectorAll(".st"), function(el){
+      var f = +el.getAttribute("data-f"), t = +el.getAttribute("data-t");
+      if (el._vt) { clearTimeout(el._vt); el._vt = null; }
+      if (el.classList.contains("vanish")) el.style.opacity = "";
+      var on = n >= f && n <= t;
+      var was = el.classList.contains("on");
+      el.classList.toggle("on", on); el.classList.toggle("off", !on);
+      var d = el.getAttribute("data-delay");
+      el.style.transitionDelay = (on && d && !was) ? d + "s" : "0s";
+      el.classList.toggle("hl", on && inr(el.getAttribute("data-hl"), n));
+      el.classList.toggle("dim", on && inr(el.getAttribute("data-dim"), n));
+      var p = el.getAttribute("data-pos");
+      if (p) el.style.transform = posAt(p, n);
+      if (el.hasAttribute("data-count")) count(el, on && n === f && n !== prevN, on);
+      if (el.hasAttribute("data-trip")){
+        if (on && n === f && n !== prevN) trip(el);
+        else if (!on) { /* resta nascosto */ }
+      }
+    });
+    Array.prototype.forEach.call(s.querySelectorAll("[data-on]"), function(el){
+      el.classList.toggle("is-on", inr(el.getAttribute("data-on"), n));
+    });
+  }
+  function nsteps(i){ return META[i - 1].caps.length; }
+  var capEl = document.getElementById("cap");
+  function setCap(txt){
+    if (RM){ capEl.textContent = txt; return; }
+    capEl.classList.add("fade");
+    setTimeout(function(){ capEl.textContent = txt; capEl.classList.remove("fade"); }, 180);
+  }
+  function ui(){
+    document.getElementById("snum").textContent = sc;
+    document.getElementById("stitle").textContent = META[sc - 1].title;
+    setCap(META[sc - 1].caps[st - 1]);
+    var sh = document.getElementById("steps"); sh.innerHTML = "";
+    for (var i = 1; i <= nsteps(sc); i++){
+      var b = document.createElement("i");
+      if (i < st) b.className = "done"; else if (i === st) b.className = "cur";
+      sh.appendChild(b);
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(".sdot"), function(b, i){
+      if (i + 1 === sc) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    var ab = document.getElementById("auto");
+    ab.textContent = auto ? "Pausa" : "▶ Auto";
+    ab.setAttribute("aria-pressed", auto ? "true" : "false");
+    try { history.replaceState(null, "", "#" + sc + "." + st); } catch(e) {}
+  }
+  function go(newSc, newSt){
+    var changed = newSc !== sc || !scenes[newSc - 1].classList.contains("cur");
+    var prevSt = changed ? 0 : st;
+    sc = newSc; st = newSt;
+    if (changed){
+      scenes.forEach(function(s, i){ s.classList.toggle("cur", i === sc - 1); });
+      var s = scenes[sc - 1];
+      s.classList.add("notr"); apply(0, -1);
+      void s.getBoundingClientRect();
+      s.classList.remove("notr");
+      // posizioni iniziali senza animazione
+      apply(st, 0);
+    } else {
+      apply(st, prevSt);
+    }
+    ui(); schedule();
+  }
+  function next(){
+    if (st < nsteps(sc)) go(sc, st + 1);
+    else if (sc < N) go(sc + 1, 1);
+    else { auto = false; ui(); schedule(); }
+  }
+  function prev(){
+    if (st > 1) go(sc, st - 1);
+    else if (sc > 1) go(sc - 1, nsteps(sc - 1));
+  }
+  function schedule(){
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (!auto) return;
+    var last = st === nsteps(sc);
+    timer = setTimeout(next, last ? 4600 : 3400);
+  }
+  function stopAuto(){ auto = false; }
+  document.getElementById("next").addEventListener("click", function(){ stopAuto(); next(); });
+  document.getElementById("prev").addEventListener("click", function(){ stopAuto(); prev(); });
+  document.getElementById("auto").addEventListener("click", function(){
+    auto = !auto;
+    if (auto && sc === N && st === nsteps(N)) { go(1, 1); return; }
+    ui(); schedule();
+  });
+  var nav = document.getElementById("scenes");
+  META.forEach(function(m, i){
+    var b = document.createElement("button");
+    b.className = "sdot"; b.type = "button"; b.textContent = i + 1;
+    b.setAttribute("aria-label", "Scena " + (i + 1) + ": " + m.title);
+    b.title = m.title;
+    b.addEventListener("click", function(){ stopAuto(); go(i + 1, 1); });
+    nav.appendChild(b);
+  });
+  document.addEventListener("keydown", function(ev){
+    if (ev.target && /^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) return;
+    if (ev.key === "ArrowRight" || ev.key === "PageDown"){ ev.preventDefault(); stopAuto(); next(); }
+    else if (ev.key === "ArrowLeft" || ev.key === "PageUp"){ ev.preventDefault(); stopAuto(); prev(); }
+    else if (ev.key === "Home"){ stopAuto(); go(1, 1); }
+  });
+  function fromHash(){
+    var m = /^#(\d+)(?:\.(\d+))?$/.exec(location.hash || "");
+    if (!m) return null;
+    var s = Math.min(Math.max(+m[1], 1), N);
+    var p = m[2] ? Math.min(Math.max(+m[2], 1), nsteps(s)) : 1;
+    return { s: s, p: p, explicit: !!m[2] };
+  }
+  var h = fromHash();
+  if (h && h.explicit) auto = false;
+  go(h ? h.s : 1, h ? h.p : 1);
+  window.addEventListener("hashchange", function(){
+    var x = fromHash(); if (!x) return;
+    if (x.s === sc && x.p === st) return;
+    stopAuto(); go(x.s, x.p);
+  });
+})();
+</script>
+
+<script>/*miniature-schemi-js*/(function(){try{
+ var svg = document.getElementById("svg"), stage = document.querySelector(".stage");
+ var snum = document.getElementById("snum"), nav = document.getElementById("scenes");
+ if (!svg || !stage || !snum) return;
+ var scenes = Array.prototype.slice.call(svg.querySelectorAll(".scene")), N = scenes.length;
+ var ctrl = document.querySelector(".ctrl"); if (!ctrl) return;
+ function mk(cls){ var b = document.createElement("button"); b.type = "button"; b.className = "thumb " + cls; return b; }
+ var tp = mk("tp"), tn = mk("tn");
+ ctrl.insertBefore(tp, ctrl.firstChild); ctrl.appendChild(tn);
+ function posAt(spec, n){
+  var best = null;
+  spec.split(";").forEach(function(p){ var kv = p.split(":"); if (+kv[0] <= n) best = kv[1]; });
+  if (!best) best = spec.split(";")[0].split(":")[1];
+  var xy = best.split(","); return "translate(" + xy[0] + "px," + xy[1] + "px)" + (xy[2] ? " scale(" + xy[2] + ")" : "");
+ }
+ function inr(spec, n){
+  if (!spec) return false;
+  return spec.split(",").some(function(p){
+   p = p.trim(); if (!p) return false;
+   if (p.indexOf("-") >= 0){ var a = p.split("-"); return n >= +a[0] && n <= (a[1] === "" ? 999 : +a[1]); }
+   return n === +p;
+  });
+ }
+ var cache = {};
+ function snap(i){
+  if (cache[i]) return cache[i];
+  var c = svg.cloneNode(true); c.removeAttribute("id"); c.removeAttribute("role"); c.removeAttribute("aria-labelledby");
+  c.setAttribute("aria-hidden", "true");
+  var cs = c.querySelectorAll(".scene");
+  Array.prototype.forEach.call(cs, function(s, k){ if (k !== i) s.parentNode.removeChild(s); });
+  var s = cs[i]; s.classList.add("cur"); s.classList.add("notr");
+  var els = s.querySelectorAll(".st"), n = 1;
+  Array.prototype.forEach.call(els, function(e){ n = Math.max(n, +e.getAttribute("data-f") || 1); });
+  Array.prototype.forEach.call(els, function(el){
+   var f = +el.getAttribute("data-f"), t = +el.getAttribute("data-t"), on = n >= f && n <= t;
+   el.classList.toggle("on", on); el.classList.toggle("off", !on);
+   el.classList.remove("hl"); el.classList.toggle("dim", on && inr(el.getAttribute("data-dim"), n));
+   var p = el.getAttribute("data-pos"); if (p) el.style.transform = posAt(p, n);
+   var tr = el.getAttribute("data-trip");
+   if (tr){ var b = tr.split(">")[1].split(","); el.style.transform = "translate(" + b[0] + "px," + b[1] + "px)";
+    if (el.classList.contains("vanish")) el.style.opacity = "0"; }
+   if (el.hasAttribute("data-count")){
+    var tx = el.querySelector("text.cnt"), v = +el.getAttribute("data-count").split(">")[1];
+    if (tx) tx.textContent = Math.round(on ? v : +el.getAttribute("data-count").split(">")[0]).toLocaleString("it-IT") + (el.getAttribute("data-suf") || "");
+   }
+  });
+  Array.prototype.forEach.call(s.querySelectorAll("[data-on]"), function(el){
+   el.classList.toggle("is-on", inr(el.getAttribute("data-on"), n));
+  });
+  Array.prototype.forEach.call(c.querySelectorAll("[id]"), function(e){ if (e.tagName !== "marker" && e.tagName !== "clipPath" && !/^(linearGradient|radialGradient|filter|mask|pattern)$/.test(e.tagName)) e.removeAttribute("id"); });
+  return (cache[i] = c);
+ }
+ function title(i){
+  var d = nav && nav.querySelectorAll(".sdot")[i];
+  return d ? (d.title || "") : "";
+ }
+ function fill(b, i, pre){
+  b.innerHTML = "";
+  if (i < 0 || i >= N){ b.hidden = true; b.tabIndex = -1; return; }
+  b.hidden = false; b.tabIndex = 0;
+  var tv = document.createElement("span"); tv.className = "tv"; tv.appendChild(snap(i).cloneNode(true));
+  b.appendChild(tv); b.title = pre + (i + 1) + " · " + title(i);
+  b.setAttribute("aria-label", "Vai alla scena " + (i + 1) + ": " + title(i));
+  b.onclick = function(){ location.hash = "#" + (i + 1) + ".1"; };
+ }
+ var last = 0;
+ function upd(){
+  var c = parseInt(snum.textContent, 10); if (!c || c === last) return; last = c;
+  fill(tp, c - 2, "‹ "); fill(tn, c, "› ");
+ }
+ new MutationObserver(upd).observe(snum, {childList: true, characterData: true, subtree: true});
+ upd();
+}catch(e){}})();</script>
+<script>/*tipo-digitato*/
+(function(){
+  try { if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return; } catch(e){}
+  var PR = /^(\$ |# |\[[^\]]*\][#$] |[A-Za-z0-9_.-]+@[A-Za-z0-9_.:~\/\- ]*[#$] )/;
+  var NS = "http://www.w3.org/2000/svg";
+  var runId = 0, running = [], cursor = null;
+  function nodesOf(t){
+    var w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT, null), a = [], n;
+    while ((n = w.nextNode())) a.push(n);
+    return a;
+  }
+  function prep(t){
+    if (!t._full){ var ns = nodesOf(t); t._nodes = ns; t._full = ns.map(function(n){ return n.nodeValue; }); }
+    return t._full.join("");
+  }
+  function setK(t, k){
+    var left = k;
+    t._nodes.forEach(function(n, i){
+      var s = t._full[i]; n.nodeValue = s.slice(0, Math.max(0, Math.min(s.length, left))); left -= s.length;
+    });
+  }
+  function restore(t){
+    if (!t._full) return;
+    t._nodes.forEach(function(n, i){ n.nodeValue = t._full[i]; });
+    t.style.opacity = "";
+  }
+  function dropCursor(){ if (cursor && cursor.parentNode) cursor.parentNode.removeChild(cursor); cursor = null; }
+  function place(t, k){
+    var fs = parseFloat(t.getAttribute("font-size")) || 16, x, y = parseFloat(t.getAttribute("y")) || 0;
+    try { x = k > 0 ? t.getEndPositionOfChar(k - 1).x : parseFloat(t.getAttribute("x")) || 0; } catch(e){ return; }
+    if (!cursor || cursor.parentNode !== t.parentNode){
+      dropCursor();
+      cursor = document.createElementNS(NS, "rect"); cursor.setAttribute("fill", "#ECEFF3");
+      t.parentNode.appendChild(cursor);
+    }
+    cursor.setAttribute("x", x + 1); cursor.setAttribute("y", y - fs * 0.82);
+    cursor.setAttribute("width", fs * 0.55); cursor.setAttribute("height", fs * 1.05);
+  }
+  function inTerm(t, st){
+    var sc = t.closest(".scene"); if (!sc) return false;
+    var b = t.getBoundingClientRect(), cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2;
+    var rs = sc.querySelectorAll('rect[fill="var(--code)"]');
+    for (var i = 0; i < rs.length; i++){
+      var g = rs[i].closest(".st"); if (g && !g.classList.contains("on")) continue;
+      var r = rs[i].getBoundingClientRect();
+      if (r.width > 0 && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return true;
+    }
+    return false;
+  }
+  function linesOf(sts){
+    var out = [];
+    sts.forEach(function(st){
+      var d = parseFloat(st.getAttribute("data-delay")) || 0;
+      Array.prototype.forEach.call(st.querySelectorAll("text.mono"), function(t){
+        if (t.id || t.querySelector("animate") || t.closest("[data-notype]")) return;
+        if (!inTerm(t, st)) return;
+        var full = prep(t), m = PR.exec(full);
+        out.push({ t: t, d: d, plen: m ? m[0].length : -1, len: full.length, y: t.getBoundingClientRect().top });
+      });
+    });
+    out.sort(function(a, b){ return a.y - b.y; });
+    return out;
+  }
+  function stop(){
+    runId++; dropCursor();
+    running.forEach(function(l){ restore(l.t); }); running = [];
+  }
+  function run(lines){
+    stop(); var id = runId; running = lines;
+    lines.forEach(function(l){ if (l.plen >= 0) setK(l.t, l.plen); else l.t.style.opacity = "0"; });
+    var i = 0, t0 = Date.now(), base = Math.min.apply(null, lines.map(function(l){ return l.d; })) * 1000 + 250;
+    function nextLine(){
+      if (id !== runId) return;
+      if (i >= lines.length){ setTimeout(function(){ if (id === runId) dropCursor(); }, 700); return; }
+      var l = lines[i++], wait = Math.max(0, l.d * 1000 + 150 - (Date.now() - t0));
+      setTimeout(function(){
+        if (id !== runId) return;
+        if (l.plen < 0){ l.t.style.transition = "opacity .2s"; l.t.style.opacity = "1"; setTimeout(nextLine, 380); return; }
+        var k = l.plen;
+        (function step(){
+          if (id !== runId) return;
+          if (k >= l.len){ place(l.t, k); setTimeout(nextLine, 260); return; }
+          k++; setK(l.t, k); place(l.t, k);
+          setTimeout(step, 24 + Math.random() * 22);
+        })();
+      }, i === 1 ? Math.max(wait, base) : wait);
+    }
+    nextLine();
+  }
+  function init(){
+    var sts = Array.prototype.slice.call(document.querySelectorAll(".scene .st"));
+    if (!sts.length || !document.querySelector('rect[fill="var(--code)"]')) return;
+    var mo = new MutationObserver(function(recs){
+      var seen = new Map();
+      recs.forEach(function(r){
+        var e = r.target, o = r.oldValue || "";
+        var wasOn = /(^|\s)on(\s|$)/.test(o);
+        var q = seen.get(e) || { newly: false };
+        if (!wasOn) q.newly = true;
+        seen.set(e, q);
+      });
+      var fresh = [], off = [];
+      seen.forEach(function(q, e){
+        var on = e.classList.contains("on");
+        if (on && q.newly) fresh.push(e); else if (!on) off.push(e);
+      });
+      off.forEach(function(e){ Array.prototype.forEach.call(e.querySelectorAll("text.mono"), restore); });
+      if (!fresh.length) return;
+      var lines = linesOf(fresh);
+      if (lines.some(function(l){ return l.plen >= 0; })) run(lines);
+    });
+    sts.forEach(function(e){ mo.observe(e, { attributes: true, attributeFilter: ["class"], attributeOldValue: true }); });
+  }
+  if (document.readyState === "complete") setTimeout(init, 0); else window.addEventListener("load", function(){ setTimeout(init, 0); });
+})();
+</script>
+
+<!-- WM-FV:start -->
+<style>
+.wm-fv-tile{position:fixed;inset:0;pointer-events:none;z-index:2147483000;opacity:.08;background-image:url("data:image/svg+xml,<svg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%27420%27%20height=%27260%27><text%20x=%27210%27%20y=%27130%27%20text-anchor=%27middle%27%20transform=%27rotate%28-24%20210%20130%29%27%20font-family=%27sans-serif%27%20font-size=%2720%27%20fill=%27%23888%27>%C2%A9%202026%20Federico%20Volpe%20%C2%B7%20CL260</text></svg>")}
+.wm-fv-foot{position:fixed;left:8px;bottom:5px;z-index:2147483001;pointer-events:none;font:11px/1.2 sans-serif;color:#999;opacity:.85}
+.wm-fv-off .wm-fv-tile,.wm-fv-off .wm-fv-foot{display:none}
+@media print{.wm-fv-tile{opacity:.12}}
+</style>
+<div class="wm-fv-tile" aria-hidden="true"></div>
+<div class="wm-fv-foot">© 2026 Federico Volpe · CL260 · CC BY-NC-ND 4.0 · uso didattico, vietata la ridistribuzione</div>
+<script>try{if(window.parent!==window&&window.parent.document)document.documentElement.classList.add("wm-fv-off")}catch(e){}</script>
+<!-- WM-FV:end -->
+</body></html>
